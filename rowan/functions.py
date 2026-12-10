@@ -6,6 +6,37 @@ r"""Submodule containing all standard functions."""
 import numpy as np
 
 
+def _validate_quaternions(q):
+    """Ensure that input array has trailing dimension 4."""
+    q = np.asarray(q)
+    if q.ndim == 0 or q.shape[-1] != 4:
+        raise ValueError(
+            f"Expected quaternions with last dimension of length 4, got shape {q.shape}"
+        )
+    return q
+
+
+def _validate_vectors(v):
+    """Ensure that input array has trailing dimension 3."""
+    v = np.asarray(v)
+    if v.ndim == 0 or v.shape[-1] != 3:
+        raise ValueError(
+            f"Expected 3D vectors with last dimension of length 3, got shape {v.shape}"
+        )
+    return v
+
+
+def _validate_matrices(mat):
+    """Ensure that input array has trailing dimensions (3, 3)."""
+    mat = np.asarray(mat)
+    if mat.ndim < 2 or mat.shape[-2:] != (3, 3):
+        raise ValueError(
+            "Expected 3x3 matrices with last two dimensions (3, 3), "
+            f"got shape {mat.shape}"
+        )
+    return mat
+
+
 def exp(q):
     r"""Compute the natural exponential function :math:`e^q`.
 
@@ -34,7 +65,7 @@ def exp(q):
         >>> rowan.exp([1, 0, 0, 0])
         array([2.71828183, 0.        , 0.        , 0.        ])
     """
-    q = np.asarray(q)
+    q = _validate_quaternions(q)
 
     expo = np.empty(q.shape)
     norms = np.linalg.norm(q[..., 1:], axis=-1)
@@ -131,7 +162,7 @@ def log(q):
         >>> rowan.log([1, 0, 0, 0])
         array([0., 0., 0., 0.])
     """
-    q = np.asarray(q)
+    q = _validate_quaternions(q)
     log = np.empty(q.shape)
 
     # We need all the norms to avoid divide by zeros later.
@@ -238,7 +269,7 @@ def power(q, n):
         array([1., 0., 0., 0.])
     """
     # TODO: Write polar decomposition function #noqa
-    q = np.asarray(q)
+    q = _validate_quaternions(q)
 
     newshape = np.broadcast(q[..., 0], n).shape
     q = np.broadcast_to(q, newshape + (4,))
@@ -281,7 +312,7 @@ def mean(q, weights=None):
         array([1, 0, 0, 0])
     """
     # NOTE: Markley takes quaternions as columns [xyzw].T, so transposes are flipped
-    q = np.atleast_2d(q)
+    q = np.atleast_2d(_validate_quaternions(q))
 
     M = (q.T @ q) if weights is None else (q.T @ (q * weights[:, None]))
     return np.linalg.eigh(M)[1][:, -1]  # eigh returns eigenvectors sorted by eigenval
@@ -302,6 +333,7 @@ def conjugate(q):
         array([ 0.5, -0.5,  0.5, -0.5])
     """
     # Don't use asarray to avoid modifying in place
+    _validate_quaternions(q)
     conjugate = np.array(q)
     conjugate[..., 1:] *= -1
     return conjugate
@@ -322,6 +354,7 @@ def inverse(q):
         array([ 1., -0., -0., -0.])
     """
     # Copy input so that we can safely modify in place, ensure float.
+    _validate_quaternions(q)
     inverses = np.array(q, dtype=float)
 
     normsq = norm(inverses) ** 2
@@ -353,8 +386,8 @@ def multiply(qi, qj):
         >>> rowan.multiply([1, 0, 0, 0], [2, 0, 0, 0])
         array([2., 0., 0., 0.])
     """
-    qi = np.asarray(qi)
-    qj = np.asarray(qj)
+    qi = _validate_quaternions(qi)
+    qj = _validate_quaternions(qj)
 
     output = np.empty(np.broadcast(qi, qj).shape)
 
@@ -407,7 +440,7 @@ def norm(q):
         >>> rowan.norm([10, 0, 0, 0])
         10.0
     """
-    q = np.asarray(q)
+    q = _validate_quaternions(q)
     return np.linalg.norm(q, axis=-1)
 
 
@@ -487,6 +520,7 @@ def from_mirror_plane(x, y, z):
 
 def _promote_vec(v):
     """Promote vectors to their quaternion representation."""
+    v = _validate_vectors(v)
     return np.concatenate((np.zeros(v.shape[:-1] + (1,)), v), axis=-1)
 
 
@@ -542,7 +576,7 @@ def rotate(q, v):
 
 def _normalize_vec(v):
     r"""Normalize vectors."""
-    v = np.asarray(v)
+    v = _validate_vectors(v)
     norms = np.linalg.norm(v, axis=-1)
     return v / norms[..., np.newaxis]
 
@@ -948,7 +982,7 @@ def from_matrix(mat, require_orthogonal=True):
         >>> rowan.from_matrix([[1, 0, 0], [0, 1, 0], [0, 0, 1]])
         array([ 1., -0., -0., -0.])
     """
-    mat = np.asarray(mat)
+    mat = _validate_matrices(mat)
     if require_orthogonal and not np.allclose(np.linalg.det(mat), 1):
         raise ValueError(
             "Not all of your matrices are orthogonal. \
@@ -1050,7 +1084,7 @@ def from_axis_angle(axes, angles):
         >>> rowan.from_axis_angle([[1, 0, 0]], np.pi/3)
         array([[0.8660254, 0.5      , 0.       , 0.       ]])
     """
-    axes = np.asarray(axes)
+    axes = _validate_vectors(axes)
 
     # First reshape angles and compute the half angle
     bc = np.broadcast(angles, axes[..., 0])
@@ -1119,6 +1153,12 @@ def equal(p, q):
         >>> rowan.equal([1, 0, 0, 0], [1, 0, 0, 0])
         True
     """
+    p = np.asarray(p)
+    q = np.asarray(q)
+    if p.ndim > 0:
+        _validate_quaternions(p)
+    if q.ndim > 0:
+        _validate_quaternions(q)
     return np.all(p == q, axis=-1)
 
 
@@ -1140,6 +1180,12 @@ def not_equal(p, q):
         >>> rowan.not_equal([-1, 0, 0, 0], [1, 0, 0, 0])
         True
     """
+    p = np.asarray(p)
+    q = np.asarray(q)
+    if p.ndim > 0:
+        _validate_quaternions(p)
+    if q.ndim > 0:
+        _validate_quaternions(q)
     return np.any(p != q, axis=-1)
 
 
@@ -1160,6 +1206,7 @@ def isnan(q):
         >>> rowan.isnan([np.nan, 0, 0, 0])
         True
     """
+    q = _validate_quaternions(q)
     return np.any(np.isnan(q), axis=-1)
 
 
@@ -1180,6 +1227,7 @@ def isinf(q):
         >>> rowan.isinf([np.nan, 0, 0, 0])
         False
     """
+    q = _validate_quaternions(q)
     return np.any(np.isinf(q), axis=-1)
 
 
@@ -1199,6 +1247,7 @@ def isfinite(q):
         >>> rowan.isfinite([1, 0, 0, 0])
         True
     """
+    q = _validate_quaternions(q)
     return np.all(np.isfinite(q), axis=-1)
 
 
@@ -1220,6 +1269,12 @@ def allclose(p, q, **kwargs):  # noqa: D417
         >>> rowan.allclose([1, 0, 0, 0], [1, 0, 0, 0])
         True
     """
+    p = np.asarray(p)
+    q = np.asarray(q)
+    if p.ndim > 0:
+        _validate_quaternions(p)
+    if q.ndim > 0:
+        _validate_quaternions(q)
     return np.allclose(p, q, **kwargs)
 
 
@@ -1244,4 +1299,10 @@ def isclose(p, q, **kwargs):  # noqa: D417
         >>> rowan.isclose([[1, 0, 0, 0]], [[1, 0, 0, 0]])
         array([ True])
     """
+    p = np.asarray(p)
+    q = np.asarray(q)
+    if p.ndim > 0:
+        _validate_quaternions(p)
+    if q.ndim > 0:
+        _validate_quaternions(q)
     return np.all(np.isclose(p, q, **kwargs), axis=-1)

@@ -3,6 +3,7 @@
 import unittest
 
 import numpy as np
+import pytest
 
 import rowan
 
@@ -165,3 +166,51 @@ class TestSimple(unittest.TestCase):
                 ) or rowan.isclose(
                     rowan.mean([q0, q1], weights=w), -mean_two_quats(q0, q1, w[0], w[1])
                 )
+
+    def test_input_shape_validation(self):
+        """Ensure invalid input shapes raise ValueError."""
+        bad_q = [1, 0, 0]
+        unit_q = [1, 0, 0, 0]
+        for fn in (
+            rowan.exp,
+            rowan.log,
+            rowan.conjugate,
+            rowan.inverse,
+            rowan.norm,
+            rowan.normalize,
+            rowan.is_unit,
+            rowan.mean,
+            rowan.to_matrix,
+            rowan.to_euler,
+            rowan.to_axis_angle,
+            rowan.isnan,
+            rowan.isinf,
+            rowan.isfinite,
+        ):
+            with pytest.raises(ValueError, match="last dimension of length 4"):
+                fn(bad_q)
+
+        with pytest.raises(ValueError, match="last dimension of length 4"):
+            rowan.multiply(bad_q, unit_q)
+        with pytest.raises(ValueError, match="last dimension of length 4"):
+            rowan.multiply(unit_q, bad_q)
+        with pytest.raises(ValueError, match="last dimension of length 4"):
+            rowan.power(bad_q, 2)
+        with pytest.raises(ValueError, match="last dimension of length 4"):
+            rowan.equal(bad_q, bad_q)
+        with pytest.raises(ValueError, match="last dimension of length 4"):
+            rowan.not_equal(bad_q, bad_q)
+        with pytest.raises(ValueError, match="last dimension of length 4"):
+            rowan.isclose(bad_q, bad_q)
+        with pytest.raises(ValueError, match="last dimension of length 4"):
+            rowan.allclose(bad_q, bad_q)
+        with pytest.raises(ValueError, match="last dimension of length 3"):
+            rowan.rotate(unit_q, [1, 0])
+        with pytest.raises(ValueError, match="last dimension of length 3"):
+            rowan.reflect(unit_q, [1, 0])
+        with pytest.raises(ValueError, match="last dimension of length 3"):
+            rowan.from_axis_angle([1, 0], 1.0)
+        with pytest.raises(ValueError, match="last dimension of length 3"):
+            rowan.vector_vector_rotation([1, 0], [0, 1])
+        with pytest.raises(ValueError, match="last two dimensions"):
+            rowan.from_matrix([[1, 0], [0, 1]])
