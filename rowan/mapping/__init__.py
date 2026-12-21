@@ -304,6 +304,8 @@ def procrustes(X, Y, method="best", equivalent_quaternions=None):
             part of a body with specific symmetries, the set of quaternions generating
             symmetry-equivalent configurations can be provided. These quaternions will
             be tested exhaustively to find the smallest symmetry-equivalent rotation.
+            Use :meth:`rowan.SymmetricallyEquivalentQuaternions.create_group` to
+            generate them for a known rotation group.
 
     Returns:
         tuple[(4, ) :class:`numpy.ndarray`, (m, ) :class:`numpy.ndarray`]:
