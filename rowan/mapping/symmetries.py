@@ -1,196 +1,166 @@
-"""."""
+"""Quaternion representations of finite rotation groups in three dimensions."""
 
 from itertools import combinations, permutations, product
-from typing import Iterable
 
 import numpy as np
-from more_itertools import distinct_permutations
 from numpy.typing import ArrayLike
 
-# from ..functions import from_axis_angle
-from rowan.functions import from_axis_angle
-
-
-def sign_changes(even: bool = True, d: int = 3):
-    """Get all even (or odd) sign changes of a vector in ℝ3."""
-    all_changes = np.array([*product([1, -1], repeat=d)])
-    if even == "all":
-        return all_changes
-    return all_changes[np.prod(all_changes, axis=1) == (1 if even else -1)]
+from ..functions import _validate_unit, from_axis_angle, multiply, normalize, rotate
 
 
 def generate_tetrahedral_group():
-    """Generates the 24 quaternions of the chiral tetrahedral group <T>."""
-    quats = [
-        # 8 (4+4) quaternions from permutationsof (±1, 0, 0, 0)
-        (1, 0, 0, 0),
-        (-1, 0, 0, 0),
-        (0, 1, 0, 0),
-        (0, -1, 0, 0),
-        (0, 0, 1, 0),
-        (0, 0, -1, 0),
-        (0, 0, 0, 1),
-        (0, 0, 0, -1),
-        *product([-0.5, 0.5], repeat=4),  # 16 quaternions from 1/2 * (±1, ±1, ±1, ±1)
-    ]
-    return np.array(quats)
+    """Generate the 24 quaternions of the tetrahedral rotation group."""
+    # Eight signed coordinate axes and the sixteen vertices of a 4D cube.
+    axes = [sign * axis for axis in np.eye(4) for sign in (1, -1)]
+    return np.array([*axes, *product((-0.5, 0.5), repeat=4)])
 
 
 def generate_octahedral_group():
-    """Generates the 48 quaternions of the octahedral group."""
+    """Generate the 48 quaternions of the octahedral rotation group."""
+    # Add all permutations of (±1, ±1, 0, 0) / sqrt(2).
     c = 1 / np.sqrt(2)
-
-    return np.array(
-        [
-            # 24 elements of the tetrahedral group
-            *generate_tetrahedral_group(),
-            # 24 quaternions from distinct permutations of 1/√2 * (±1, ±1, 0, 0)
-            *distinct_permutations([c, c, 0, 0]),
-            *distinct_permutations([c, -c, 0, 0]),
-            *distinct_permutations([-c, -c, 0, 0]),
-        ]
-    )
-
-
-def generate_cyclic_group(n: int, axis: ArrayLike = (0, 0, 1)):
-    """Generates the 2n quaternions of the cyclic group <C_n>.
-
-    Args:
-        n (int): The index of the cyclic group C_n. The order of the
-                 resulting group will be 2n.
-        axis (np.ndarray): The axis of rotation for the group.
-
-    Returns:
-        np.ndarray: A (2n, 4) array of quaternions.
-    """
-    # return np.array([from_axis_angle(axis, 2 * np.pi * k / n) for k in range(n)])
-    return from_axis_angle(axis, np.linspace(0, 2 * np.pi, n, endpoint=False)).round(15)
-
-
-# def generate_dicyclic_group(n: int, axis: ArrayLike = (0, 0, 1)):
-#     """Generates the 4n quaternions of the dicyclic group <D_n>.
-
-#     Args:
-#         n (int): The index of the cyclic group D_n. The order of the
-#                  resulting group will be 4n.
-#         axis (np.ndarray): The axis of rotation for the group.
-
-#     Returns:
-#         np.ndarray: A (4n, 4) array of quaternions.
-#     """
-#     return np.concatenate(
-#         (
-#             # 2n quaternions from the cyclic group
-#             generate_cyclic_group(n, axis),
-#             #     hetas = np.linspace(0, np.pi, n, endpoint=False)
-#             # rv = np.pi * np.vstack([np.zeros(n), np.cos(thetas), np.sin(thetas)]).T
-#             # g2 = np.roll(rv, axis, axis=1)
-#             # from_axis_angle(axis, np.linspace(0, np.pi, n, endpoint=False)) # TODO
-#         )
-#     )
-
-
-def even_permutations(it: Iterable):
-    """Return permutations containing an even number of transpositions from an iterable.
-
-    Args:
-        it (typing.Iterable): The iterable to permute.
-
-    Returns:
-        typing.Generator: An (N!/2, len(it)) generator of permutations.
-    """
-    return (
-        p for p in permutations(it) if not sum(a > b for a, b in combinations(p, 2)) % 2
-    )
+    extra = [
+        a * u + b * v
+        for u, v in combinations(np.eye(4), 2)
+        for a, b in product((-c, c), repeat=2)
+    ]
+    return np.vstack((generate_tetrahedral_group(), extra))
 
 
 def generate_icosahedral_group():
-    """Generates the 48 quaternions of the octahedral group."""
-    φ = (1 + np.sqrt(5)) / 2
-
-    return np.array(
-        [
-            # 24 elements of the tetrahedral group
-            *generate_tetrahedral_group(),
-            # 96 quaternions from even permutations of 1/2 * (0, ±1, ±1/φ, ±φ)
-            *(
-                q
-                for a, b, c in product([1 / 2, -1 / 2], repeat=3)
-                for q in even_permutations([0, a, b / φ, c * φ])
-            ),
-        ]
+    """Generate the 120 quaternions of the icosahedral rotation group."""
+    phi = (1 + np.sqrt(5)) / 2
+    # Permute positions, since changing a sign must not change the parity.
+    even = [
+        p
+        for p in permutations(range(4))
+        if sum(i > j for i, j in combinations(p, 2)) % 2 == 0
+    ]
+    seeds = np.array(
+        [(0, a, b / phi, c * phi) for a, b, c in product((-0.5, 0.5), repeat=3)]
     )
+    extra = seeds[:, even].reshape(-1, 4)
+    return np.vstack((generate_tetrahedral_group(), extra))
+
+
+def _cyclic_rotations(n, axis):
+    """Return one quaternion for each of the n rotations about an axis."""
+    if n < 1:
+        raise ValueError("The group index n must be a positive integer")
+    angles = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    return from_axis_angle(axis, angles)
+
+
+def generate_cyclic_group(n: int, axis: ArrayLike = (0, 0, 1)):
+    """Generate the 2n quaternions of the cyclic rotation group."""
+    rotations = _cyclic_rotations(n, axis)
+    return np.concatenate((rotations, -rotations))
+
+
+def generate_dicyclic_group(n: int):
+    """Generate the 4n quaternions of the dihedral rotation group."""
+    cyclic = _cyclic_rotations(n, [0, 0, 1])
+    # Composing with a half turn about x gives the n half turns about
+    # axes spaced pi/n apart in the xy plane.
+    half_turns = multiply(cyclic, [0, 1, 0, 0])
+    return np.concatenate((cyclic, half_turns, -cyclic, -half_turns))
+
+
+def _generate_group(group):
+    """Select a rotation group by its Schönflies symbol."""
+    if not isinstance(group, str):
+        raise ValueError("The group must be a string in Schönflies notation")
+    if group == "T":
+        return generate_tetrahedral_group()
+    if group == "O":
+        return generate_octahedral_group()
+    if group == "I":
+        return generate_icosahedral_group()
+    if group.startswith(("C", "D")) and group[1:].isdecimal():
+        n = int(group[1:])
+        if group[0] == "C":
+            return generate_cyclic_group(n)
+        return generate_dicyclic_group(n)
+    raise ValueError(f"Expected 'T', 'O', 'I', 'Cn', or 'Dn', got {group!r}")
 
 
 class SymmetricallyEquivalentQuaternions(np.ndarray):
-    """Equivalent quaternions for a particular point group.
+    """Read-only array of quaternions representing a finite rotation group.
 
-    This class is a read-only subclass of `np.ndarray` that holds the set of
-    quaternions representing the symmetry operations of a specific point group
-    ('T', 'O', or 'I').
+    Use :meth:`create_group` to construct the array. Each rotation appears
+    twice because a unit quaternion and its negative represent the same
+    rotation. Pass the array as ``equivalent_quaternions`` to
+    :func:`rowan.mapping.procrustes` to account for symmetries of a point set.
     """
 
-    def __new__(cls, data, group):  # noqa: D102
-        obj = np.asarray(data).view(cls)
-        obj.flags.writeable = False
+    # Only the complete group has a label.
+    # Slices and NumPy calculations produce arrays that need not represent a group.
+    _group = None
+
+    def __new__(cls, data, group):
+        """Store the group as a view of a read-only array."""
+        data = np.array(data, dtype=float, copy=True)
+        data.flags.writeable = False
+        obj = data.view(cls)
         obj._group = group  # noqa: SLF001
         return obj
 
-    def __array_finalize__(self, obj):
-        """Finalize the array, ensuring attributes are passed on."""
-        if obj is None:
-            return
-        self._group = getattr(obj, "_group", None)
-
     @classmethod
-    def create_group(cls, group: str):
-        """Create the set of symmetrically equivalent quaternions for a rotation group.
+    def create_group(cls, group: str, q: ArrayLike = (1, 0, 0, 0)):
+        """Create the quaternions for a rotation group in Schönflies notation.
+
+        The tetrahedral (``T``), octahedral (``O``), and icosahedral (``I``)
+        groups contain 24, 48, and 120 quaternions, respectively. The cyclic
+        group ``Cn`` contains 2n quaternions for rotations about the z axis.
+        The dihedral group ``Dn`` contains 4n quaternions and includes half
+        turns about n axes in the xy plane, starting with the x axis.
 
         Args:
-            group ({'T', 'O', 'I'}): Schönflies notation for the group.
+            group (str): One of ``T``, ``O``, ``I``, ``Cn``, or ``Dn``, with n
+                replaced by a positive integer.
+            q ((4, ) array-like): A single unit quaternion that rotates all
+                symmetry axes. The default is the identity.
 
         Returns:
-            (..., 4) :class:`numpy.ndarray`:
-                Eqivalent quaternions ``q`` for the provided point group.
+            (N, 4) :class:`SymmetricallyEquivalentQuaternions`:
+                Both quaternion signs for each of the N/2 rotations.
+
+        Raises:
+            ValueError: If the group is unknown or q is not a single unit
+                quaternion.
 
         Example::
-            >>> from rowan import SymmetricallyEquivalentQuaternions
-            >>> tetrahedral_quats = SymmetricallyEquivalentQuaternions.create_group("T")
-            >>> tetrahedral_quats.shape
+
+            >>> import numpy as np
+            >>> import rowan
+            >>> create_group = rowan.SymmetricallyEquivalentQuaternions.create_group
+            >>> create_group("T").shape
             (24, 4)
-            >>> assert np.array_equal(tetrahedral_quats[0], [1,0,0,0])
-            >>> SymmetricallyEquivalentQuaternions.create_group("T")[:]
-            [[ 1.   0.   0.   0. ]
-             [-1.   0.   0.   0. ]
-             [ 0.   1.   0.   0. ]
-             ...
-             [ 0.5  0.5 -0.5  0.5]
-             [ 0.5  0.5  0.5 -0.5]
-             [ 0.5  0.5  0.5  0.5]]
+            >>> # Orient the fourfold axis along x.
+            >>> q = rowan.from_axis_angle([0, 1, 0], np.pi / 2)
+            >>> cyclic = create_group("C4", q)
+            >>> cyclic.shape
+            (8, 4)
+            >>> assert np.allclose(rowan.rotate(cyclic, [1, 0, 0]), [1, 0, 0])
         """
-        if group == "T":
-            return cls(data=generate_tetrahedral_group(), group=group)
-        if group == "O":
-            return cls(data=generate_octahedral_group(), group=group)
-        if group == "I":
-            return cls(data=generate_icosahedral_group(), group=group)
-        if group[0] == "C":
-            return cls(
-                data=generate_cyclic_group(int(group[1:]), axis=[0, 0, 1]), group=group
-            )
-        msg = (
-            f"Unknown group '{group}' does not match valid options "
-            "{{'T', 'O', 'I'}}"
-            # "{{'T', 'O', 'I', 'Cn'}}"
-        )
-        raise ValueError(msg)
+        q = np.asarray(q)
+        if q.shape != (4,) or np.iscomplexobj(q):
+            raise ValueError("Expected a single real quaternion q of shape (4,)")
+        q = q.astype(float, copy=False)
+        _validate_unit(q, "q must be a unit quaternion")
 
-    def __str__(self):  # noqa: D105
-        arrstr = np.array2string(self, floatmode="maxprec", threshold=24, precision=9)
-        return (
-            f"SymmetricallyEquivalentQuaternions['{self._group}'] "
-            f"(order {len(self)}):\n{arrstr}"
-        )
+        data = _generate_group(group)
+        if np.any(q[1:]):
+            # Conjugation by q rotates each axis and preserves the angle.
+            data[:, 1:] = rotate(normalize(q), data[:, 1:])
+        return cls(data, group)
 
-    def __repr__(self):  # noqa: D105
-        return self.__str__()
+    def __str__(self):
+        """Display the group name and order alongside the quaternions."""
+        array = np.asarray(self)
+        if self._group is None:
+            return str(array)
+        values = np.array2string(array, threshold=24, precision=9, suppress_small=True)
+        return f"{type(self).__name__}[{self._group!r}] (order {len(self)}):\n{values}"
+
+    __repr__ = __str__

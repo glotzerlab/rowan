@@ -59,12 +59,7 @@ import numpy as np
 from ..functions import from_matrix, rotate, to_matrix
 from ..geometry import angle
 
-__all__ = [
-    "kabsch",
-    "davenport",
-    "procrustes",
-    "icp",
-]
+__all__ = ["kabsch", "davenport", "procrustes", "icp"]
 
 
 def kabsch(X, Y, require_rotation=True):
@@ -309,6 +304,8 @@ def procrustes(X, Y, method="best", equivalent_quaternions=None):
             part of a body with specific symmetries, the set of quaternions generating
             symmetry-equivalent configurations can be provided. These quaternions will
             be tested exhaustively to find the smallest symmetry-equivalent rotation.
+            Use :meth:`rowan.SymmetricallyEquivalentQuaternions.create_group` to
+            generate them for a known rotation group.
 
     Returns:
         tuple[(4, ) :class:`numpy.ndarray`, (m, ) :class:`numpy.ndarray`]:
