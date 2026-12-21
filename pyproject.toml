@@ -24,7 +24,6 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=1.21",
-    "more_itertools"
 ]
 
 [project.optional-dependencies]
